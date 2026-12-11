@@ -25,10 +25,8 @@ import type {
   ScoreDistribution,
   ScoreDistributionResponse,
 } from "../../shared/contracts/players";
-import {
-  statsFiltersToParams,
-  type StatsFilters,
-} from "../../shared/contracts/statsFilters";
+import type { StatsFilters } from "../../shared/contracts/statsFilters";
+import { statsQuery } from "../api/statsQuery";
 
 export type {
   HoleBreakdown,
@@ -94,20 +92,6 @@ export async function getRecentCourses(
   return recentCoursesResponseSchema.parse(
     await request(`/api/players/${playerId}/recent-courses`),
   );
-}
-
-// Builds "?a=1&b=2" from fixed params plus the stats filters, or "" when
-// there's nothing to send.
-function statsQuery(
-  filters: StatsFilters | undefined,
-  extra: Record<string, string> = {},
-): string {
-  const params = statsFiltersToParams(filters ?? {});
-  for (const [key, value] of Object.entries(extra)) {
-    params.set(key, value);
-  }
-  const query = params.toString();
-  return query ? `?${query}` : "";
 }
 
 export async function getPlayerStats(

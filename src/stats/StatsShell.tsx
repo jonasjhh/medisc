@@ -7,7 +7,10 @@ import { hasWeatherFilter } from "../../shared/contracts/statsFilters";
 import { StatsFilterBar } from "./StatsFilterBar";
 import { useStatsFilters, withQuery } from "./useStatsFilters";
 
-const TABS = [{ value: "players", label: "Player", path: "/stats/players" }];
+const TABS = [
+  { value: "holes", label: "Holes", path: "/stats/holes" },
+  { value: "players", label: "Player", path: "/stats/players" },
+];
 
 export function StatsShell() {
   const { pathname } = useLocation();

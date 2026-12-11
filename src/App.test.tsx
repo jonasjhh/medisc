@@ -7,9 +7,11 @@ import { InstallPromptProvider } from "./app/InstallPromptContext";
 import { IdentityProvider } from "./identity/IdentityContext";
 import * as identityApi from "./identity/api";
 import * as playersApi from "./players/api";
+import * as statsApi from "./stats/api";
 
 vi.mock("./identity/api");
 vi.mock("./players/api");
+vi.mock("./stats/api");
 
 function dispatchBeforeInstallPrompt() {
   const event = new Event("beforeinstallprompt", {
@@ -200,6 +202,7 @@ describe("App", () => {
         ],
       });
       vi.mocked(playersApi.getPlayerLayouts).mockResolvedValue({ layouts: [] });
+      vi.mocked(statsApi.getStatsLayouts).mockResolvedValue({ layouts: [] });
       vi.mocked(playersApi.getPersonalBests).mockResolvedValue({
         personalBests: [],
       });
@@ -235,7 +238,7 @@ describe("App", () => {
       );
     });
 
-    it("opens your own player's stats from the Stats nav item", async () => {
+    it("opens hole stats from the Stats nav item, then your own player from the Player tab", async () => {
       vi.mocked(identityApi.getCurrentUser).mockResolvedValue({
         user: { id: 5, createdAt: "", claimedPlayer: { id: 1, name: "Alice" } },
       });
@@ -244,7 +247,14 @@ describe("App", () => {
       await screen.findByRole("heading", { name: /medisc/i });
 
       await user.click(screen.getByRole("link", { name: "Stats" }));
+      await waitFor(() =>
+        expect(window.location.pathname).toBe("/stats/holes"),
+      );
+      expect(
+        await screen.findByText("No completed rounds yet."),
+      ).toBeInTheDocument();
 
+      await user.click(screen.getByRole("tab", { name: "Player" }));
       await waitFor(() =>
         expect(window.location.pathname).toBe("/stats/players/1"),
       );

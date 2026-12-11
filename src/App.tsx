@@ -34,6 +34,7 @@ import { PlayerStatsPage } from "./players/PlayerStatsPage";
 import { HoleBreakdownPage } from "./players/HoleBreakdownPage";
 import { PlayerPickerPage } from "./stats/PlayerPickerPage";
 import { StatsShell } from "./stats/StatsShell";
+import { HoleStatsPage } from "./stats/HoleStatsPage";
 import { InstallPrompt } from "./app/InstallPrompt";
 import { OfflineBanner } from "./app/OfflineBanner";
 import { UpdatePrompt } from "./app/UpdatePrompt";
@@ -257,7 +258,8 @@ export function App() {
             element={<LegacyStatsRedirect />}
           />
           <Route path="/stats" element={<StatsShell />}>
-            <Route index element={<Navigate to="players" replace />} />
+            <Route index element={<Navigate to="holes" replace />} />
+            <Route path="holes" element={<HoleStatsPage />} />
             <Route path="players" element={<PlayerPickerPage />} />
             <Route path="players/:playerId" element={<PlayerStatsPage />} />
             <Route
