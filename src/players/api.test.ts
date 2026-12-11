@@ -205,12 +205,22 @@ describe("players api", () => {
 
   it("gets a player's hole stats for a layout", async () => {
     const fetchMock = mockFetchOnce({
+      roundCount: 1,
       holes: [aHoleStat()],
     });
     const { holes } = await getPlayerStats(1, 2);
     expect(holes).toHaveLength(1);
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/players/1/stats?layoutId=2",
+      expect.objectContaining({ headers: expect.any(Headers) }),
+    );
+  });
+
+  it("sends stats filters as query parameters", async () => {
+    const fetchMock = mockFetchOnce({ roundCount: 0, holes: [] });
+    await getPlayerStats(1, 2, { tempMax: 0, conditions: ["rain", "snow"] });
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/players/1/stats?tempMax=0&conditions=rain%2Csnow&layoutId=2",
       expect.objectContaining({ headers: expect.any(Headers) }),
     );
   });
@@ -243,7 +253,7 @@ describe("players api", () => {
     const fetchMock = mockFetchOnce({ breakdown: aHoleBreakdown() });
     await getHoleBreakdown(1, 10, [2, 3]);
     expect(fetchMock).toHaveBeenCalledWith(
-      "/api/players/1/holes/10/breakdown?fieldPlayerIds=2,3",
+      "/api/players/1/holes/10/breakdown?fieldPlayerIds=2%2C3",
       expect.objectContaining({ headers: expect.any(Headers) }),
     );
   });

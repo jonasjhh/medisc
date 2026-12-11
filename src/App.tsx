@@ -2,8 +2,10 @@ import { useState } from "react";
 import {
   BrowserRouter,
   Link as RouterLink,
+  Navigate,
   Route,
   Routes,
+  useLocation,
 } from "react-router-dom";
 import BrightnessAutoIcon from "@mui/icons-material/BrightnessAuto";
 import DarkModeIcon from "@mui/icons-material/DarkMode";
@@ -30,6 +32,8 @@ import { RoundsListPage } from "./rounds/RoundsListPage";
 import { PlayersListPage } from "./players/PlayersListPage";
 import { PlayerStatsPage } from "./players/PlayerStatsPage";
 import { HoleBreakdownPage } from "./players/HoleBreakdownPage";
+import { PlayerPickerPage } from "./stats/PlayerPickerPage";
+import { StatsShell } from "./stats/StatsShell";
 import { InstallPrompt } from "./app/InstallPrompt";
 import { OfflineBanner } from "./app/OfflineBanner";
 import { UpdatePrompt } from "./app/UpdatePrompt";
@@ -171,6 +175,12 @@ function ThemeModeMenu() {
   );
 }
 
+// Player stats moved under /stats; keep old links and shares working.
+function LegacyStatsRedirect() {
+  const { pathname, search } = useLocation();
+  return <Navigate to={`/stats${pathname}${search}`} replace />;
+}
+
 function NavBar() {
   return (
     <AppBar position="static" elevation={0}>
@@ -187,7 +197,19 @@ function NavBar() {
             sx={{ height: 36 }}
           />
         </Box>
-        <Stack direction="row" component="nav" aria-label="Main" spacing={0.5}>
+        <Stack
+          direction="row"
+          component="nav"
+          aria-label="Main"
+          spacing={{ xs: 0, sm: 0.5 }}
+          sx={{
+            "& .MuiButton-root": {
+              minWidth: 0,
+              px: { xs: 0.75, sm: 1 },
+              fontSize: { xs: "0.8125rem", sm: "0.875rem" },
+            },
+          }}
+        >
           <Button color="inherit" component={RouterLink} to="/rounds">
             Rounds
           </Button>
@@ -196,6 +218,9 @@ function NavBar() {
           </Button>
           <Button color="inherit" component={RouterLink} to="/players">
             Players
+          </Button>
+          <Button color="inherit" component={RouterLink} to="/stats">
+            Stats
           </Button>
         </Stack>
         <ThemeModeMenu />
@@ -226,11 +251,20 @@ export function App() {
           <Route path="/rounds/new" element={<NewRoundPage />} />
           <Route path="/rounds/:roundId" element={<RoundPage />} />
           <Route path="/players" element={<PlayersListPage />} />
-          <Route path="/players/:playerId" element={<PlayerStatsPage />} />
+          <Route path="/players/:playerId" element={<LegacyStatsRedirect />} />
           <Route
             path="/players/:playerId/holes/:holeId"
-            element={<HoleBreakdownPage />}
+            element={<LegacyStatsRedirect />}
           />
+          <Route path="/stats" element={<StatsShell />}>
+            <Route index element={<Navigate to="players" replace />} />
+            <Route path="players" element={<PlayerPickerPage />} />
+            <Route path="players/:playerId" element={<PlayerStatsPage />} />
+            <Route
+              path="players/:playerId/holes/:holeId"
+              element={<HoleBreakdownPage />}
+            />
+          </Route>
         </Routes>
       </Box>
     </BrowserRouter>

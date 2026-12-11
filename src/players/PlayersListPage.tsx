@@ -129,7 +129,7 @@ function PlayerRow({
       ) : (
         <ListItemButton
           component={RouterLink}
-          to={`/players/${player.id}`}
+          to={`/stats/players/${player.id}`}
           sx={{ pr: 12 }}
         >
           <ListItemText

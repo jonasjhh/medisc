@@ -157,7 +157,7 @@ async function buildRoundDetail(db: D1Database, roundId: number) {
         db,
         player.id,
         round.layout_id,
-        roundId,
+        { excludeRoundId: roundId },
       );
       personalBests.push({
         playerId: player.id,

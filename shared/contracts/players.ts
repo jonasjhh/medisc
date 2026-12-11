@@ -45,6 +45,7 @@ export const holeStatSchema = z.object({
 export type HoleStat = z.infer<typeof holeStatSchema>;
 
 export const holeStatsResponseSchema = z.object({
+  roundCount: z.number(),
   holes: z.array(holeStatSchema),
 });
 export type HoleStatsResponse = z.infer<typeof holeStatsResponseSchema>;

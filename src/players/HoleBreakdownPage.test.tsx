@@ -7,15 +7,15 @@ import * as playersApi from "./api";
 
 vi.mock("./api");
 
-function renderPage(initialHoleId = 100) {
+function renderPage(initialHoleId = 100, search = "") {
   return render(
     <MemoryRouter
-      initialEntries={[`/players/1/holes/${initialHoleId}`]}
+      initialEntries={[`/stats/players/1/holes/${initialHoleId}${search}`]}
       future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
     >
       <Routes>
         <Route
-          path="/players/:playerId/holes/:holeId"
+          path="/stats/players/:playerId/holes/:holeId"
           element={<HoleBreakdownPage />}
         />
       </Routes>
@@ -99,7 +99,10 @@ describe("HoleBreakdownPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(playersApi.listPlayers).mockResolvedValue({ players });
-    vi.mocked(playersApi.getPlayerStats).mockResolvedValue({ holes });
+    vi.mocked(playersApi.getPlayerStats).mockResolvedValue({
+      roundCount: 1,
+      holes,
+    });
   });
 
   it("shows the course, layout, hole, field distribution, player distribution, and throws", async () => {
@@ -132,6 +135,34 @@ describe("HoleBreakdownPage", () => {
     expect(screen.getByText("3.0")).toBeInTheDocument(); // field average
     expect(screen.getByText("2.5")).toBeInTheDocument(); // player average
     expect(screen.getByText("+1 pen.")).toBeInTheDocument();
+  });
+
+  it("filters the breakdown, keeps hole navigation unfiltered, and keeps filters on the back link", async () => {
+    vi.mocked(playersApi.getHoleBreakdown).mockResolvedValue({
+      breakdown: {
+        hole: aHole(),
+        playerDistribution: { ...emptyDistribution, bogey: 2 },
+        fieldDistribution: { ...emptyDistribution, bogey: 3 },
+        throws: [],
+        playerAvgStrokes: 4,
+        fieldAvgStrokes: 4,
+      },
+    });
+
+    renderPage(100, "?season=winter");
+
+    expect(await screen.findByText("Hole 1")).toBeInTheDocument();
+    expect(playersApi.getHoleBreakdown).toHaveBeenCalledWith(
+      1,
+      100,
+      undefined,
+      { seasons: ["winter"] },
+    );
+    expect(playersApi.getPlayerStats).toHaveBeenCalledWith(1, 10);
+    expect(screen.getByRole("link", { name: /stats$/ })).toHaveAttribute(
+      "href",
+      "/stats/players/1?season=winter",
+    );
   });
 
   it("shows an empty state for the player and the field independently", async () => {
@@ -179,7 +210,12 @@ describe("HoleBreakdownPage", () => {
     await user.click(screen.getByRole("checkbox", { name: "Bob" }));
     await user.click(screen.getByRole("button", { name: "Apply" }));
 
-    expect(playersApi.getHoleBreakdown).toHaveBeenLastCalledWith(1, 100, [1]);
+    expect(playersApi.getHoleBreakdown).toHaveBeenLastCalledWith(
+      1,
+      100,
+      [1],
+      {},
+    );
     expect(
       await screen.findByText("The field (1 selected)"),
     ).toBeInTheDocument();

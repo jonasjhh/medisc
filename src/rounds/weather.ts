@@ -6,6 +6,10 @@ import ThunderstormIcon from "@mui/icons-material/Thunderstorm";
 import WbSunnyIcon from "@mui/icons-material/WbSunny";
 import type SvgIcon from "@mui/material/SvgIcon";
 import type { RoundWeather } from "./api";
+import {
+  weatherCondition,
+  type WeatherCondition,
+} from "../../shared/weatherCondition";
 
 const COMPASS_POINTS = [
   "N",
@@ -38,27 +42,23 @@ export function formatWeather(weather: RoundWeather): string {
   return `${temperature}°C · ${windSpeed} m/s ${direction}`;
 }
 
-// yr.no symbol codes look like "partlycloudy_day" / "lightrain" /
-// "heavysnowshowersandthunder_night" — strip the light/night/twilight
-// suffix, then bucket by keyword rather than enumerating all ~30 codes.
+export const CONDITION_ICONS: Record<WeatherCondition, typeof SvgIcon> = {
+  clear: WbSunnyIcon,
+  cloudy: CloudIcon,
+  rain: GrainIcon,
+  snow: AcUnitIcon,
+  thunder: ThunderstormIcon,
+};
+
 export function weatherIcon(symbolCode: string | null): typeof SvgIcon {
   if (!symbolCode) {
     return CloudIcon;
   }
-  const base = symbolCode.replace(/_(day|night|polartwilight)$/, "");
-  if (base === "clearsky" || base === "fair") {
-    return symbolCode.endsWith("_night") ? NightsStayIcon : WbSunnyIcon;
+  const condition = weatherCondition(symbolCode);
+  if (condition === "clear" && symbolCode.endsWith("_night")) {
+    return NightsStayIcon;
   }
-  if (base.includes("thunder")) {
-    return ThunderstormIcon;
-  }
-  if (base.includes("snow") || base.includes("sleet")) {
-    return AcUnitIcon;
-  }
-  if (base.includes("rain")) {
-    return GrainIcon;
-  }
-  return CloudIcon;
+  return CONDITION_ICONS[condition];
 }
 
 // wind_from_direction is where the wind is blowing FROM; rotate the arrow

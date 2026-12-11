@@ -3,6 +3,7 @@ import type { AppEnv } from "../types";
 import { createPlayerSchema, updatePlayerSchema } from "../schemas";
 import { parseIntParam } from "../params";
 import { getBestForLayout } from "../personalBests";
+import { parseStatsFilters, statsFilterSql } from "../statsFilters";
 import {
   holeBreakdownResponseSchema,
   holeStatsResponseSchema,
@@ -287,6 +288,10 @@ playersRoute.get("/:playerId/personal-bests", async (c) => {
     return c.json({ error: "Invalid player id" }, 400);
   }
 
+  const parsedFilters = parseStatsFilters(c);
+  if (!parsedFilters.ok) return parsedFilters.response;
+  const { filters } = parsedFilters;
+
   const player = await c.env.DB.prepare("SELECT id FROM players WHERE id = ?")
     .bind(playerId)
     .first();
@@ -314,7 +319,9 @@ playersRoute.get("/:playerId/personal-bests", async (c) => {
 
   const personalBests = [];
   for (const layout of layoutRows) {
-    const best = await getBestForLayout(c.env.DB, playerId, layout.layout_id);
+    const best = await getBestForLayout(c.env.DB, playerId, layout.layout_id, {
+      filters,
+    });
     if (!best) continue;
     personalBests.push({
       courseId: layout.course_id,
@@ -388,6 +395,10 @@ playersRoute.get("/:playerId/stats", async (c) => {
     return c.json({ error: "layoutId query parameter is required" }, 400);
   }
 
+  const parsedFilters = parseStatsFilters(c);
+  if (!parsedFilters.ok) return parsedFilters.response;
+  const filter = statsFilterSql(parsedFilters.filters);
+
   const player = await c.env.DB.prepare("SELECT id FROM players WHERE id = ?")
     .bind(playerId)
     .first();
@@ -395,28 +406,44 @@ playersRoute.get("/:playerId/stats", async (c) => {
     return c.json({ error: "Player not found" }, 404);
   }
 
-  const { results } = await c.env.DB.prepare(
-    `SELECT holes.id AS hole_id, holes.number, holes.par,
-            COUNT(*) AS times_played,
-            AVG(hole_scores.strokes) AS avg_strokes,
-            MIN(hole_scores.strokes) AS best_strokes,
-            MAX(hole_scores.strokes) AS worst_strokes,
-            AVG(hole_scores.penalties) AS avg_penalties
-     FROM hole_scores
-     JOIN rounds ON rounds.id = hole_scores.round_id
-     JOIN holes ON holes.id = hole_scores.hole_id
-     WHERE hole_scores.player_id = ?
-       AND rounds.layout_id = ?
-       AND rounds.completed_at IS NOT NULL
-       AND rounds.counting = 1
-     GROUP BY holes.id
-     ORDER BY holes.number`,
-  )
-    .bind(playerId, layoutId)
-    .all<HoleStatRow>();
+  const [{ results }, roundCountRow] = await Promise.all([
+    c.env.DB.prepare(
+      `SELECT holes.id AS hole_id, holes.number, holes.par,
+              COUNT(*) AS times_played,
+              AVG(hole_scores.strokes) AS avg_strokes,
+              MIN(hole_scores.strokes) AS best_strokes,
+              MAX(hole_scores.strokes) AS worst_strokes,
+              AVG(hole_scores.penalties) AS avg_penalties
+       FROM hole_scores
+       JOIN rounds ON rounds.id = hole_scores.round_id
+       JOIN holes ON holes.id = hole_scores.hole_id
+       WHERE hole_scores.player_id = ?
+         AND rounds.layout_id = ?
+         AND rounds.completed_at IS NOT NULL
+         AND rounds.counting = 1
+         ${filter.sql}
+       GROUP BY holes.id
+       ORDER BY holes.number`,
+    )
+      .bind(playerId, layoutId, ...filter.binds)
+      .all<HoleStatRow>(),
+    c.env.DB.prepare(
+      `SELECT COUNT(DISTINCT rounds.id) AS round_count
+       FROM rounds
+       JOIN round_players ON round_players.round_id = rounds.id
+       WHERE round_players.player_id = ?
+         AND rounds.layout_id = ?
+         AND rounds.completed_at IS NOT NULL
+         AND rounds.counting = 1
+         ${filter.sql}`,
+    )
+      .bind(playerId, layoutId, ...filter.binds)
+      .first<{ round_count: number }>(),
+  ]);
 
   return c.json(
     holeStatsResponseSchema.parse({
+      roundCount: roundCountRow!.round_count,
       holes: results.map((row) => ({
         holeId: row.hole_id,
         number: row.number,
@@ -437,6 +464,17 @@ playersRoute.get("/:playerId/score-distribution", async (c) => {
     return c.json({ error: "Invalid player id" }, 400);
   }
 
+  const rawLayoutId = c.req.query("layoutId");
+  const layoutId =
+    rawLayoutId === undefined ? undefined : parseIntParam(rawLayoutId);
+  if (layoutId === null) {
+    return c.json({ error: "Invalid layoutId" }, 400);
+  }
+
+  const parsedFilters = parseStatsFilters(c);
+  if (!parsedFilters.ok) return parsedFilters.response;
+  const filter = statsFilterSql(parsedFilters.filters);
+
   const player = await c.env.DB.prepare("SELECT id FROM players WHERE id = ?")
     .bind(playerId)
     .first();
@@ -452,9 +490,15 @@ playersRoute.get("/:playerId/score-distribution", async (c) => {
      WHERE hole_scores.player_id = ?
        AND rounds.completed_at IS NOT NULL
        AND rounds.counting = 1
+       ${layoutId === undefined ? "" : "AND rounds.layout_id = ?"}
+       ${filter.sql}
      GROUP BY bucket`,
   )
-    .bind(playerId)
+    .bind(
+      playerId,
+      ...(layoutId === undefined ? [] : [layoutId]),
+      ...filter.binds,
+    )
     .all<ScoreBucketRow>();
 
   const distribution: ScoreDistribution = {
@@ -473,6 +517,10 @@ playersRoute.get("/:playerId/holes/:holeId/breakdown", async (c) => {
   if (playerId === null || holeId === null) {
     return c.json({ error: "Invalid id" }, 400);
   }
+
+  const parsedFilters = parseStatsFilters(c);
+  if (!parsedFilters.ok) return parsedFilters.response;
+  const filter = statsFilterSql(parsedFilters.filters);
 
   const player = await c.env.DB.prepare("SELECT id FROM players WHERE id = ?")
     .bind(playerId)
@@ -526,9 +574,10 @@ playersRoute.get("/:playerId/holes/:holeId/breakdown", async (c) => {
            AND hole_scores.recorded = 1
            AND rounds.completed_at IS NOT NULL
            AND rounds.counting = 1
+           ${filter.sql}
          GROUP BY bucket`,
     )
-      .bind(playerId, holeId)
+      .bind(playerId, holeId, ...filter.binds)
       .all<ScoreBucketRow>(),
     c.env.DB.prepare(
       `SELECT hole_scores.round_id,
@@ -541,9 +590,10 @@ playersRoute.get("/:playerId/holes/:holeId/breakdown", async (c) => {
            AND hole_scores.recorded = 1
            AND rounds.completed_at IS NOT NULL
            AND rounds.counting = 1
+           ${filter.sql}
          ORDER BY date DESC`,
     )
-      .bind(playerId, holeId)
+      .bind(playerId, holeId, ...filter.binds)
       .all<HoleThrowRow>(),
     c.env.DB.prepare(
       `SELECT ${SCORE_BUCKET_CASE} AS bucket, COUNT(*) AS count
@@ -555,9 +605,10 @@ playersRoute.get("/:playerId/holes/:holeId/breakdown", async (c) => {
            AND rounds.completed_at IS NOT NULL
            AND rounds.counting = 1
            ${fieldFilterSql}
+           ${filter.sql}
          GROUP BY bucket`,
     )
-      .bind(holeId, ...fieldFilterBinds)
+      .bind(holeId, ...fieldFilterBinds, ...filter.binds)
       .all<ScoreBucketRow>(),
     c.env.DB.prepare(
       `SELECT AVG(hole_scores.strokes) AS avg_strokes
@@ -567,9 +618,10 @@ playersRoute.get("/:playerId/holes/:holeId/breakdown", async (c) => {
            AND hole_scores.recorded = 1
            AND rounds.completed_at IS NOT NULL
            AND rounds.counting = 1
-           ${fieldFilterSql}`,
+           ${fieldFilterSql}
+           ${filter.sql}`,
     )
-      .bind(holeId, ...fieldFilterBinds)
+      .bind(holeId, ...fieldFilterBinds, ...filter.binds)
       .first<{ avg_strokes: number | null }>(),
   ]);
 

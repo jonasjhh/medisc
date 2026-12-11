@@ -1,3 +1,6 @@
+import type { StatsFilters } from "../shared/contracts/statsFilters";
+import { statsFilterSql } from "./statsFilters";
+
 export interface PersonalBestRound {
   roundId: number;
   achievedAt: string;
@@ -15,9 +18,11 @@ export async function getBestForLayout(
   db: D1Database,
   playerId: number,
   layoutId: number,
-  excludeRoundId?: number,
+  options?: { excludeRoundId?: number; filters?: StatsFilters },
 ): Promise<PersonalBestRound | null> {
+  const excludeRoundId = options?.excludeRoundId;
   const exclude = excludeRoundId !== undefined ? "AND rounds.id != ?" : "";
+  const filter = statsFilterSql(options?.filters ?? {});
   const row = await db
     .prepare(
       `SELECT rounds.id AS round_id, rounds.created_at,
@@ -33,15 +38,18 @@ export async function getBestForLayout(
          AND rounds.completed_at IS NOT NULL
          AND rounds.counting = 1
          ${exclude}
+         ${filter.sql}
        GROUP BY rounds.id
        HAVING holes_scored = (SELECT COUNT(*) FROM holes WHERE layout_id = ?)
        ORDER BY total_strokes ASC, rounds.created_at ASC
        LIMIT 1`,
     )
     .bind(
-      ...(excludeRoundId !== undefined
-        ? [playerId, layoutId, excludeRoundId, layoutId]
-        : [playerId, layoutId, layoutId]),
+      playerId,
+      layoutId,
+      ...(excludeRoundId !== undefined ? [excludeRoundId] : []),
+      ...filter.binds,
+      layoutId,
     )
     .first<{
       round_id: number;

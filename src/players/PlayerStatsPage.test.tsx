@@ -7,20 +7,23 @@ import * as playersApi from "./api";
 import { IdentityProvider } from "../identity/IdentityContext";
 import * as identityApi from "../identity/api";
 import { InstallPromptProvider } from "../app/InstallPromptContext";
+import { StatsShell } from "../stats/StatsShell";
 
 vi.mock("./api");
 vi.mock("../identity/api");
 
-function renderPage() {
+function renderPage(initialPath = "/stats/players/1") {
   return render(
     <MemoryRouter
-      initialEntries={["/players/1"]}
+      initialEntries={[initialPath]}
       future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
     >
       <InstallPromptProvider>
         <IdentityProvider>
           <Routes>
-            <Route path="/players/:playerId" element={<PlayerStatsPage />} />
+            <Route path="/stats" element={<StatsShell />}>
+              <Route path="players/:playerId" element={<PlayerStatsPage />} />
+            </Route>
           </Routes>
         </IdentityProvider>
       </InstallPromptProvider>
@@ -206,6 +209,7 @@ describe("PlayerStatsPage", () => {
       ],
     });
     vi.mocked(playersApi.getPlayerStats).mockResolvedValue({
+      roundCount: 2,
       holes: [
         {
           holeId: 100,
@@ -223,11 +227,14 @@ describe("PlayerStatsPage", () => {
     renderPage();
 
     expect(await screen.findByText("Maple Hill — Blue")).toBeInTheDocument();
-    expect(playersApi.getPlayerStats).toHaveBeenCalledWith(1, 10);
+    expect(playersApi.getPlayerStats).toHaveBeenCalledWith(1, 10, {});
     expect(await screen.findByText("3.5")).toBeInTheDocument();
+    expect(
+      screen.getByText("Based on 2 rounds on this layout."),
+    ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "1" })).toHaveAttribute(
       "href",
-      "/players/1/holes/100",
+      "/stats/players/1/holes/100",
     );
   });
 
@@ -248,7 +255,10 @@ describe("PlayerStatsPage", () => {
         },
       ],
     });
-    vi.mocked(playersApi.getPlayerStats).mockResolvedValue({ holes: [] });
+    vi.mocked(playersApi.getPlayerStats).mockResolvedValue({
+      roundCount: 0,
+      holes: [],
+    });
     const user = userEvent.setup();
 
     renderPage();
@@ -259,6 +269,90 @@ describe("PlayerStatsPage", () => {
       await screen.findByRole("option", { name: "Pine Valley — Red" }),
     );
 
-    expect(playersApi.getPlayerStats).toHaveBeenLastCalledWith(1, 20);
+    expect(playersApi.getPlayerStats).toHaveBeenLastCalledWith(1, 20, {});
+  });
+
+  it("applies filters from the URL to every request and keeps them on hole links", async () => {
+    vi.mocked(playersApi.getPlayerLayouts).mockResolvedValue({
+      layouts: [
+        {
+          courseId: 1,
+          courseName: "Maple Hill",
+          layoutId: 10,
+          layoutName: "Blue",
+        },
+      ],
+    });
+    vi.mocked(playersApi.getPlayerStats).mockResolvedValue({
+      roundCount: 1,
+      holes: [
+        {
+          holeId: 100,
+          number: 1,
+          par: 3,
+          timesPlayed: 1,
+          avgStrokes: 4,
+          bestStrokes: 4,
+          worstStrokes: 4,
+          avgPenalties: 0,
+        },
+      ],
+    });
+
+    renderPage("/stats/players/1?tempMax=0&conditions=snow");
+
+    expect(
+      await screen.findByText("Based on 1 round on this layout."),
+    ).toBeInTheDocument();
+    const filters = { tempMax: 0, conditions: ["snow"] };
+    expect(playersApi.getPlayerStats).toHaveBeenCalledWith(1, 10, filters);
+    expect(playersApi.getScoreDistribution).toHaveBeenCalledWith(1, filters);
+    expect(playersApi.getPersonalBests).toHaveBeenCalledWith(1, filters);
+    expect(screen.getByRole("link", { name: "1" })).toHaveAttribute(
+      "href",
+      "/stats/players/1/holes/100?tempMax=0&conditions=snow",
+    );
+    expect(
+      screen.getByRole("button", { name: "Temperature: < 0 °C" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Rounds without recorded weather are left out."),
+    ).toBeInTheDocument();
+  });
+
+  it("refetches with a filter picked from the filter bar, and resets it", async () => {
+    vi.mocked(playersApi.getPlayerLayouts).mockResolvedValue({
+      layouts: [
+        {
+          courseId: 1,
+          courseName: "Maple Hill",
+          layoutId: 10,
+          layoutName: "Blue",
+        },
+      ],
+    });
+    vi.mocked(playersApi.getPlayerStats).mockResolvedValue({
+      roundCount: 0,
+      holes: [],
+    });
+    const user = userEvent.setup();
+
+    renderPage();
+
+    await screen.findByText("Maple Hill — Blue");
+    await user.click(screen.getByRole("button", { name: "Wind" }));
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Windy (6 m/s and above)" }),
+    );
+
+    expect(playersApi.getPlayerStats).toHaveBeenLastCalledWith(1, 10, {
+      windMin: 6,
+    });
+    expect(
+      await screen.findByText("No rounds on this layout match the filters."),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Reset" }));
+    expect(playersApi.getPlayerStats).toHaveBeenLastCalledWith(1, 10, {});
   });
 });

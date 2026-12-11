@@ -723,11 +723,12 @@ describe("player stats", () => {
       body: JSON.stringify({ courseId, layoutId, playerIds: [player.id] }),
     });
 
-    const { holes } = await json(
+    const { holes, roundCount } = await json(
       await request(`/api/players/${player.id}/stats?layoutId=${layoutId}`),
       holeStatsResponseSchema,
     );
 
+    expect(roundCount).toBe(2);
     expect(holes).toEqual([
       {
         number: 1,
@@ -1457,5 +1458,200 @@ describe("hole breakdown", () => {
     const alice = await createPlayer("Alice");
     const res = await request(`/api/players/${alice.id}/holes/999/breakdown`);
     expect(res.status).toBe(404);
+  });
+});
+
+describe("stats filters on player endpoints", () => {
+  beforeEach(async () => {
+    await env.DB.exec("DELETE FROM hole_scores");
+    await env.DB.exec("DELETE FROM round_players");
+    await env.DB.exec("DELETE FROM rounds");
+    await env.DB.exec("DELETE FROM holes");
+    await env.DB.exec("DELETE FROM layouts");
+    await env.DB.exec("DELETE FROM courses");
+    await env.DB.exec("DELETE FROM device_link_codes");
+    await env.DB.exec("DELETE FROM device_tokens");
+    await env.DB.exec("DELETE FROM players");
+    await env.DB.exec("DELETE FROM users");
+  });
+
+  async function createPlayer(name: string) {
+    return json(
+      await request("/api/players", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name }),
+      }),
+      playerSchema,
+    );
+  }
+
+  // Plays and completes a one-hole round for each player (strokes keyed by
+  // player id), then stamps the round with the given temperature.
+  async function playRoundAt(
+    courseId: number,
+    layoutId: number,
+    strokesByPlayerId: Record<number, number>,
+    temperatureCelsius: number,
+  ) {
+    const playerIds = Object.keys(strokesByPlayerId).map(Number);
+    const round = await json(
+      await request("/api/rounds", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ courseId, layoutId, playerIds }),
+      }),
+      roundDetailSchema,
+    );
+    for (const score of round.scores) {
+      await request(`/api/hole-scores/${score.id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ strokes: strokesByPlayerId[score.playerId] }),
+      });
+    }
+    await request(`/api/rounds/${round.id}/complete`, { method: "POST" });
+    await env.DB.prepare(
+      `UPDATE rounds SET temperature_celsius = ?, wind_speed_ms = 2,
+              wind_direction_degrees = 180, weather_symbol_code = 'cloudy'
+       WHERE id = ?`,
+    )
+      .bind(temperatureCelsius, round.id)
+      .run();
+    return round;
+  }
+
+  async function setUp() {
+    const { courseId, layoutId } = await seedCourse(env, {
+      holes: [{ number: 1, par: 3 }],
+    });
+    const alice = await createPlayer("Alice");
+    const bob = await createPlayer("Bob");
+    const cold = await playRoundAt(
+      courseId,
+      layoutId,
+      { [alice.id]: 5, [bob.id]: 4 },
+      -4,
+    );
+    const warm = await playRoundAt(
+      courseId,
+      layoutId,
+      { [alice.id]: 2, [bob.id]: 3 },
+      15,
+    );
+    return {
+      courseId,
+      layoutId,
+      alice,
+      bob,
+      cold,
+      warm,
+      holeId: cold.holes[0].id,
+    };
+  }
+
+  it("filters hole stats and the round count", async () => {
+    const { layoutId, alice } = await setUp();
+    const cold = await json(
+      await request(
+        `/api/players/${alice.id}/stats?layoutId=${layoutId}&tempMax=0`,
+      ),
+      holeStatsResponseSchema,
+    );
+    expect(cold.roundCount).toBe(1);
+    expect(cold.holes[0]).toMatchObject({ timesPlayed: 1, avgStrokes: 5 });
+
+    const all = await json(
+      await request(`/api/players/${alice.id}/stats?layoutId=${layoutId}`),
+      holeStatsResponseSchema,
+    );
+    expect(all.roundCount).toBe(2);
+    expect(all.holes[0]).toMatchObject({ timesPlayed: 2, avgStrokes: 3.5 });
+  });
+
+  it("filters the score distribution, optionally to one layout", async () => {
+    const { layoutId, alice } = await setUp();
+    const other = await seedCourse(env, {
+      courseName: "Elm Park",
+      holes: [{ number: 1, par: 3 }],
+    });
+    await playRoundAt(other.courseId, other.layoutId, { [alice.id]: 3 }, 15);
+
+    const warm = await json(
+      await request(`/api/players/${alice.id}/score-distribution?tempMin=10`),
+      scoreDistributionResponseSchema,
+    );
+    expect(warm.distribution).toMatchObject({
+      birdie: 1,
+      par: 1,
+      doubleBogey: 0,
+    });
+
+    const warmOnLayout = await json(
+      await request(
+        `/api/players/${alice.id}/score-distribution?tempMin=10&layoutId=${layoutId}`,
+      ),
+      scoreDistributionResponseSchema,
+    );
+    expect(warmOnLayout.distribution).toMatchObject({ birdie: 1, par: 0 });
+  });
+
+  it("finds the personal best among filtered rounds only", async () => {
+    const { alice } = await setUp();
+    const { personalBests: overall } = await json(
+      await request(`/api/players/${alice.id}/personal-bests`),
+      personalBestsResponseSchema,
+    );
+    expect(overall[0].totalStrokes).toBe(2);
+
+    const { personalBests: belowZero } = await json(
+      await request(`/api/players/${alice.id}/personal-bests?tempMax=0`),
+      personalBestsResponseSchema,
+    );
+    expect(belowZero[0].totalStrokes).toBe(5);
+
+    const { personalBests: none } = await json(
+      await request(`/api/players/${alice.id}/personal-bests?conditions=snow`),
+      personalBestsResponseSchema,
+    );
+    expect(none).toEqual([]);
+  });
+
+  it("filters both the player's and the field's side of a hole breakdown", async () => {
+    const { alice, holeId } = await setUp();
+    const { breakdown } = await json(
+      await request(
+        `/api/players/${alice.id}/holes/${holeId}/breakdown?tempMax=0`,
+      ),
+      holeBreakdownResponseSchema,
+    );
+    expect(breakdown.throws.map((t) => t.strokes)).toEqual([5]);
+    expect(breakdown.playerAvgStrokes).toBe(5);
+    expect(breakdown.fieldAvgStrokes).toBe(4.5);
+    expect(breakdown.fieldDistribution).toMatchObject({
+      bogey: 1,
+      doubleBogey: 1,
+      par: 0,
+    });
+  });
+
+  it("does not let filters change a round's own personal-best chip", async () => {
+    const { warm } = await setUp();
+    const detail = await json(
+      await request(`/api/rounds/${warm.id}?tempMax=0`),
+      roundDetailSchema,
+    );
+    expect(detail.personalBests?.every((pb) => pb.isBest)).toBe(true);
+  });
+
+  it.each([
+    "stats?layoutId=1&tempMax=cold",
+    "score-distribution?season=monsoon",
+    "personal-bests?from=yesterday",
+    "holes/1/breakdown?conditions=hail",
+  ])("400s on an invalid filter: %s", async (path) => {
+    const alice = await createPlayer("Alice");
+    const res = await request(`/api/players/${alice.id}/${path}`);
+    expect(res.status).toBe(400);
   });
 });

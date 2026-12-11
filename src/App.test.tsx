@@ -1,6 +1,6 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { ThemeModeProvider } from "./app/ThemeModeContext";
 import { InstallPromptProvider } from "./app/InstallPromptContext";
@@ -183,5 +183,72 @@ describe("App", () => {
     expect(
       await screen.findByRole("heading", { name: /set up your profile/i }),
     ).toBeInTheDocument();
+  });
+
+  describe("stats", () => {
+    beforeEach(() => {
+      localStorage.setItem("medisc-welcome-dismissed", "1");
+      vi.mocked(playersApi.listPlayers).mockResolvedValue({
+        players: [
+          {
+            id: 1,
+            name: "Alice",
+            createdAt: "",
+            roundCount: 0,
+            claimedByUserId: 5,
+          },
+        ],
+      });
+      vi.mocked(playersApi.getPlayerLayouts).mockResolvedValue({ layouts: [] });
+      vi.mocked(playersApi.getPersonalBests).mockResolvedValue({
+        personalBests: [],
+      });
+      vi.mocked(playersApi.getScoreDistribution).mockResolvedValue({
+        distribution: {
+          ace: 0,
+          albatross: 0,
+          eagle: 0,
+          birdie: 0,
+          par: 0,
+          bogey: 0,
+          doubleBogey: 0,
+          worse: 0,
+        },
+      });
+    });
+
+    afterEach(() => {
+      window.history.pushState({}, "", "/");
+    });
+
+    it("redirects old player stats links into the Stats area, keeping filters", async () => {
+      window.history.pushState({}, "", "/players/1?tempMax=0");
+      renderApp();
+
+      expect(
+        await screen.findByRole("heading", { name: "Stats" }),
+      ).toBeInTheDocument();
+      await waitFor(() =>
+        expect(window.location.pathname + window.location.search).toBe(
+          "/stats/players/1?tempMax=0",
+        ),
+      );
+    });
+
+    it("opens your own player's stats from the Stats nav item", async () => {
+      vi.mocked(identityApi.getCurrentUser).mockResolvedValue({
+        user: { id: 5, createdAt: "", claimedPlayer: { id: 1, name: "Alice" } },
+      });
+      const user = userEvent.setup();
+      renderApp();
+      await screen.findByRole("heading", { name: /medisc/i });
+
+      await user.click(screen.getByRole("link", { name: "Stats" }));
+
+      await waitFor(() =>
+        expect(window.location.pathname).toBe("/stats/players/1"),
+      );
+      expect(await screen.findByText("Alice")).toBeInTheDocument();
+    });
   });
 });

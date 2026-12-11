@@ -25,6 +25,10 @@ import type {
   ScoreDistribution,
   ScoreDistributionResponse,
 } from "../../shared/contracts/players";
+import {
+  statsFiltersToParams,
+  type StatsFilters,
+} from "../../shared/contracts/statsFilters";
 
 export type {
   HoleBreakdown,
@@ -92,28 +96,54 @@ export async function getRecentCourses(
   );
 }
 
+// Builds "?a=1&b=2" from fixed params plus the stats filters, or "" when
+// there's nothing to send.
+function statsQuery(
+  filters: StatsFilters | undefined,
+  extra: Record<string, string> = {},
+): string {
+  const params = statsFiltersToParams(filters ?? {});
+  for (const [key, value] of Object.entries(extra)) {
+    params.set(key, value);
+  }
+  const query = params.toString();
+  return query ? `?${query}` : "";
+}
+
 export async function getPlayerStats(
   playerId: number,
   layoutId: number,
+  filters?: StatsFilters,
 ): Promise<HoleStatsResponse> {
   return holeStatsResponseSchema.parse(
-    await request(`/api/players/${playerId}/stats?layoutId=${layoutId}`),
+    await request(
+      `/api/players/${playerId}/stats${statsQuery(filters, { layoutId: String(layoutId) })}`,
+    ),
   );
 }
 
 export async function getScoreDistribution(
   playerId: number,
+  filters?: StatsFilters,
+  layoutId?: number,
 ): Promise<ScoreDistributionResponse> {
+  const extra: Record<string, string> =
+    layoutId === undefined ? {} : { layoutId: String(layoutId) };
   return scoreDistributionResponseSchema.parse(
-    await request(`/api/players/${playerId}/score-distribution`),
+    await request(
+      `/api/players/${playerId}/score-distribution${statsQuery(filters, extra)}`,
+    ),
   );
 }
 
 export async function getPersonalBests(
   playerId: number,
+  filters?: StatsFilters,
 ): Promise<PersonalBestsResponse> {
   return personalBestsResponseSchema.parse(
-    await request(`/api/players/${playerId}/personal-bests`),
+    await request(
+      `/api/players/${playerId}/personal-bests${statsQuery(filters)}`,
+    ),
   );
 }
 
@@ -121,12 +151,15 @@ export async function getHoleBreakdown(
   playerId: number,
   holeId: number,
   fieldPlayerIds?: number[],
+  filters?: StatsFilters,
 ): Promise<HoleBreakdownResponse> {
-  const query =
-    fieldPlayerIds !== undefined
-      ? `?fieldPlayerIds=${fieldPlayerIds.join(",")}`
-      : "";
+  const extra: Record<string, string> =
+    fieldPlayerIds === undefined
+      ? {}
+      : { fieldPlayerIds: fieldPlayerIds.join(",") };
   return holeBreakdownResponseSchema.parse(
-    await request(`/api/players/${playerId}/holes/${holeId}/breakdown${query}`),
+    await request(
+      `/api/players/${playerId}/holes/${holeId}/breakdown${statsQuery(filters, extra)}`,
+    ),
   );
 }

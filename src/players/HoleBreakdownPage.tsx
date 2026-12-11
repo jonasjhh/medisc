@@ -8,7 +8,6 @@ import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Checkbox from "@mui/material/Checkbox";
 import CircularProgress from "@mui/material/CircularProgress";
-import Container from "@mui/material/Container";
 import Dialog from "@mui/material/Dialog";
 import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
@@ -25,6 +24,7 @@ import { ScoreDistributionChart } from "./ScoreDistributionChart";
 import { ScoreBadge } from "../rounds/ScoreBadge";
 import { formatDateTime } from "../shared/formatDateTime";
 import type { Status } from "../shared/status";
+import { useStatsFilters, withQuery } from "../stats/useStatsFilters";
 
 function formatAvg(value: number | null): string {
   return value === null ? "—" : value.toFixed(1);
@@ -35,6 +35,7 @@ export function HoleBreakdownPage() {
   const id = Number(playerId);
   const currentHoleId = Number(holeId);
   const navigate = useNavigate();
+  const { filters, filterQuery } = useStatsFilters();
 
   const [player, setPlayer] = useState<Player | null>(null);
   const [players, setPlayers] = useState<Player[]>([]);
@@ -63,6 +64,7 @@ export function HoleBreakdownPage() {
   }, [id]);
 
   useEffect(() => {
+    let cancelled = false;
     setStatus("loading");
     void (async () => {
       try {
@@ -70,17 +72,25 @@ export function HoleBreakdownPage() {
           id,
           currentHoleId,
           fieldPlayerIds ?? undefined,
+          filters,
         );
-        setBreakdown(breakdown);
+        // Unfiltered on purpose: previous/next should walk every hole the
+        // player has played, not skip ones with no throws under the filters.
         const { holes } = await getPlayerStats(id, breakdown.hole.layoutId);
+        if (cancelled) return;
+        setBreakdown(breakdown);
         setLayoutHoles(holes);
         setStatus("ready");
       } catch (err) {
+        if (cancelled) return;
         setError(err instanceof Error ? err.message : "Failed to load hole");
         setStatus("error");
       }
     })();
-  }, [id, currentHoleId, fieldPlayerIds]);
+    return () => {
+      cancelled = true;
+    };
+  }, [id, currentHoleId, fieldPlayerIds, filters]);
 
   const holeIndex = layoutHoles.findIndex(
     (hole) => hole.holeId === currentHoleId,
@@ -92,7 +102,9 @@ export function HoleBreakdownPage() {
       : null;
 
   const goToHole = (targetHoleId: number) => {
-    navigate(`/players/${id}/holes/${targetHoleId}`);
+    navigate(
+      withQuery(`/stats/players/${id}/holes/${targetHoleId}`, filterQuery),
+    );
   };
 
   const openFieldDialog = () => {
@@ -135,8 +147,12 @@ export function HoleBreakdownPage() {
     : 0;
 
   return (
-    <Container maxWidth="sm" sx={{ py: 4 }}>
-      <Button component={RouterLink} to={`/players/${id}`} sx={{ mb: 2 }}>
+    <>
+      <Button
+        component={RouterLink}
+        to={withQuery(`/stats/players/${id}`, filterQuery)}
+        sx={{ mb: 2 }}
+      >
         ← {player?.name ?? "Player"} stats
       </Button>
 
@@ -307,6 +323,6 @@ export function HoleBreakdownPage() {
           </Button>
         </DialogActions>
       </Dialog>
-    </Container>
+    </>
   );
 }
