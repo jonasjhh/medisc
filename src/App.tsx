@@ -35,6 +35,7 @@ import { HoleBreakdownPage } from "./players/HoleBreakdownPage";
 import { PlayerPickerPage } from "./stats/PlayerPickerPage";
 import { StatsShell } from "./stats/StatsShell";
 import { HoleStatsPage } from "./stats/HoleStatsPage";
+import { HeadToHeadPage } from "./stats/HeadToHeadPage";
 import { InstallPrompt } from "./app/InstallPrompt";
 import { OfflineBanner } from "./app/OfflineBanner";
 import { UpdatePrompt } from "./app/UpdatePrompt";
@@ -260,6 +261,7 @@ export function App() {
           <Route path="/stats" element={<StatsShell />}>
             <Route index element={<Navigate to="holes" replace />} />
             <Route path="holes" element={<HoleStatsPage />} />
+            <Route path="compare" element={<HeadToHeadPage />} />
             <Route path="players" element={<PlayerPickerPage />} />
             <Route path="players/:playerId" element={<PlayerStatsPage />} />
             <Route

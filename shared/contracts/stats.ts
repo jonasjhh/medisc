@@ -40,3 +40,20 @@ export const layoutHoleStatsResponseSchema = z.object({
 export type LayoutHoleStatsResponse = z.infer<
   typeof layoutHoleStatsResponseSchema
 >;
+
+export const headToHeadRoundSchema = z.object({
+  roundId: z.number(),
+  date: z.string(),
+  aStrokes: z.number(),
+  bStrokes: z.number(),
+});
+export type HeadToHeadRound = z.infer<typeof headToHeadRoundSchema>;
+
+// Only rounds both players finished together with every hole recorded,
+// newest first; lower strokes wins.
+export const headToHeadResponseSchema = z.object({
+  totalPar: z.number(),
+  record: z.object({ aWins: z.number(), bWins: z.number(), ties: z.number() }),
+  rounds: z.array(headToHeadRoundSchema),
+});
+export type HeadToHeadResponse = z.infer<typeof headToHeadResponseSchema>;

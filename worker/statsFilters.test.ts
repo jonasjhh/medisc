@@ -4,6 +4,7 @@ import { seedCourse } from "./test/seed";
 import { WEATHER_CONDITION_CASE, statsFilterSql } from "./statsFilters";
 import { weatherCondition } from "../shared/weatherCondition";
 import {
+  mergeStatsFilters,
   statsFiltersQuerySchema,
   statsFiltersToParams,
   type StatsFilters,
@@ -86,6 +87,31 @@ describe("stats filter query parsing", () => {
     { conditions: "" },
   ])("rejects %o", (query) => {
     expect(statsFiltersQuerySchema.safeParse(query).success).toBe(false);
+  });
+});
+
+describe("mergeStatsFilters", () => {
+  it("replaces a whole filter from the override, keeping the rest of the base", () => {
+    expect(
+      mergeStatsFilters(
+        { seasons: ["winter"], tempMin: -10, tempMax: 5, windMin: 6 },
+        { tempMax: 0, conditions: ["snow"] },
+      ),
+    ).toEqual({
+      seasons: ["winter"],
+      tempMax: 0,
+      windMin: 6,
+      conditions: ["snow"],
+    });
+  });
+
+  it("ignores unset and empty overrides", () => {
+    expect(
+      mergeStatsFilters(
+        { tempMax: 0, conditions: ["rain"] },
+        { tempMin: undefined, conditions: [] },
+      ),
+    ).toEqual({ tempMax: 0, conditions: ["rain"] });
   });
 });
 

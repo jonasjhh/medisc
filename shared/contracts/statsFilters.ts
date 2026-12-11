@@ -103,3 +103,33 @@ export function hasWeatherFilter(filters: StatsFilters): boolean {
 export function hasAnyFilter(filters: StatsFilters): boolean {
   return statsFiltersToParams(filters).toString() !== "";
 }
+
+const FILTER_GROUPS: (keyof StatsFilters)[][] = [
+  ["from", "to"],
+  ["seasons"],
+  ["tempMin", "tempMax"],
+  ["conditions"],
+  ["windMin", "windMax"],
+];
+
+// Layers `override` on top of `base` one filter at a time: if the override
+// sets any part of a filter (say, the temperature range), that whole filter
+// comes from the override; filters it leaves unset keep the base's value.
+export function mergeStatsFilters(
+  base: StatsFilters,
+  override: StatsFilters,
+): StatsFilters {
+  const merged: Record<string, unknown> = { ...base };
+  for (const group of FILTER_GROUPS) {
+    const overridden = group.some((key) => {
+      const value = override[key];
+      return value !== undefined && !(Array.isArray(value) && !value.length);
+    });
+    if (!overridden) continue;
+    for (const key of group) {
+      if (override[key] === undefined) delete merged[key];
+      else merged[key] = override[key];
+    }
+  }
+  return merged as StatsFilters;
+}

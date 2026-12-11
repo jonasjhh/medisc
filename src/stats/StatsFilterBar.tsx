@@ -16,30 +16,20 @@ import TextField from "@mui/material/TextField";
 import {
   SEASONS,
   hasAnyFilter,
-  type Season,
   type StatsFilters,
 } from "../../shared/contracts/statsFilters";
-import {
-  WEATHER_CONDITIONS,
-  type WeatherCondition,
-} from "../../shared/weatherCondition";
+import { WEATHER_CONDITIONS } from "../../shared/weatherCondition";
 import { CONDITION_ICONS } from "../rounds/weather";
+import {
+  CONDITION_LABELS,
+  SEASON_LABELS,
+  dateLabel,
+  listLabel,
+  oneYearAgo,
+  rangeLabel,
+  startOfThisYear,
+} from "./filterLabels";
 import { useStatsFilters } from "./useStatsFilters";
-
-const SEASON_LABELS: Record<Season, string> = {
-  winter: "Winter",
-  spring: "Spring",
-  summer: "Summer",
-  autumn: "Autumn",
-};
-
-const CONDITION_LABELS: Record<WeatherCondition, string> = {
-  clear: "Clear",
-  cloudy: "Cloudy",
-  rain: "Rain",
-  snow: "Snow",
-  thunder: "Thunder",
-};
 
 interface RangePreset {
   label: string;
@@ -58,51 +48,6 @@ const WIND_PRESETS: RangePreset[] = [
   { label: "Moderate (3–6 m/s)", min: 3, max: 6 },
   { label: "Windy (6 m/s and above)", min: 6 },
 ];
-
-function rangeLabel(
-  min: number | undefined,
-  max: number | undefined,
-  unit: string,
-): string | null {
-  if (min !== undefined && max !== undefined) return `${min}–${max} ${unit}`;
-  if (min !== undefined) return `≥ ${min} ${unit}`;
-  if (max !== undefined) return `< ${max} ${unit}`;
-  return null;
-}
-
-function listLabel<T extends string>(
-  values: T[] | undefined,
-  labels: Record<T, string>,
-  noun: string,
-): string | null {
-  if (!values?.length) return null;
-  if (values.length <= 2) return values.map((v) => labels[v]).join(", ");
-  return `${values.length} ${noun}`;
-}
-
-function isoDate(date: Date): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-}
-
-function startOfThisYear(): string {
-  return `${new Date().getFullYear()}-01-01`;
-}
-
-function oneYearAgo(): string {
-  const date = new Date();
-  date.setFullYear(date.getFullYear() - 1);
-  return isoDate(date);
-}
-
-function dateLabel(from?: string, to?: string): string | null {
-  if (from && !to && from === startOfThisYear()) return "This year";
-  if (from && !to && from === oneYearAgo()) return "Last 12 months";
-  if (from && to) return `${from} – ${to}`;
-  if (from) return `From ${from}`;
-  if (to) return `Until ${to}`;
-  return null;
-}
 
 function toggle<T>(values: T[] | undefined, value: T): T[] {
   const current = values ?? [];

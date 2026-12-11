@@ -5,6 +5,7 @@ import { seedCourse } from "../test/seed";
 import { playerSchema } from "../../shared/contracts/players";
 import { roundDetailSchema } from "../../shared/contracts/rounds";
 import {
+  headToHeadResponseSchema,
   layoutHoleStatsResponseSchema,
   statsLayoutsResponseSchema,
 } from "../../shared/contracts/stats";
@@ -252,5 +253,95 @@ describe("stats API", () => {
       (await request(`/api/stats/layouts/${layoutId}/holes?windMin=x`)).status,
     ).toBe(400);
     expect((await request("/api/stats/layouts/99999/holes")).status).toBe(404);
+  });
+
+  describe("head to head", () => {
+    async function headToHead(query: string) {
+      const res = await request(`/api/stats/head-to-head?${query}`);
+      expect(res.status).toBe(200);
+      return headToHeadResponseSchema.parse(await res.json());
+    }
+
+    it("counts wins, losses and ties from fully recorded rounds played together", async () => {
+      const { courseId, layoutId } = await setUpLayout();
+      const alice = await createPlayer("Alice");
+      const bob = await createPlayer("Bob");
+      const full = (a: number, b: number, c: number) => ({ 1: a, 2: b, 3: c });
+      const win = await playRound(
+        courseId,
+        layoutId,
+        { [alice.id]: full(3, 4, 3), [bob.id]: full(3, 5, 3) },
+        { createdAt: "2026-05-01 12:00:00", temperature: -2 },
+      );
+      await playRound(
+        courseId,
+        layoutId,
+        { [alice.id]: full(4, 4, 3), [bob.id]: full(3, 4, 3) },
+        { createdAt: "2026-05-02 12:00:00", temperature: 8 },
+      );
+      const tie = await playRound(
+        courseId,
+        layoutId,
+        { [alice.id]: full(3, 4, 3), [bob.id]: full(3, 4, 3) },
+        { createdAt: "2026-05-03 12:00:00", temperature: 8 },
+      );
+      // Bob skipped a hole, and Alice played one alone: neither counts.
+      await playRound(courseId, layoutId, {
+        [alice.id]: full(2, 3, 2),
+        [bob.id]: { 1: 9, 2: 9 },
+      });
+      await playRound(courseId, layoutId, { [alice.id]: full(2, 2, 2) });
+
+      const result = await headToHead(
+        `playerA=${alice.id}&playerB=${bob.id}&layoutId=${layoutId}`,
+      );
+      expect(result.totalPar).toBe(10);
+      expect(result.record).toEqual({ aWins: 1, bWins: 1, ties: 1 });
+      expect(result.rounds.map((r) => r.roundId)).toEqual([
+        tie.id,
+        expect.any(Number),
+        win.id,
+      ]);
+      expect(result.rounds[2]).toMatchObject({ aStrokes: 10, bStrokes: 11 });
+
+      const cold = await headToHead(
+        `playerA=${alice.id}&playerB=${bob.id}&layoutId=${layoutId}&tempMax=0`,
+      );
+      expect(cold.record).toEqual({ aWins: 1, bWins: 0, ties: 0 });
+    });
+
+    it("validates its parameters", async () => {
+      const { layoutId } = await setUpLayout();
+      const alice = await createPlayer("Alice");
+      const bob = await createPlayer("Bob");
+      expect(
+        (
+          await request(
+            `/api/stats/head-to-head?playerA=${alice.id}&layoutId=${layoutId}`,
+          )
+        ).status,
+      ).toBe(400);
+      expect(
+        (
+          await request(
+            `/api/stats/head-to-head?playerA=${alice.id}&playerB=${alice.id}&layoutId=${layoutId}`,
+          )
+        ).status,
+      ).toBe(400);
+      expect(
+        (
+          await request(
+            `/api/stats/head-to-head?playerA=${alice.id}&playerB=${bob.id}&layoutId=${layoutId}&season=x`,
+          )
+        ).status,
+      ).toBe(400);
+      expect(
+        (
+          await request(
+            `/api/stats/head-to-head?playerA=${alice.id}&playerB=${bob.id}&layoutId=99999`,
+          )
+        ).status,
+      ).toBe(404);
+    });
   });
 });

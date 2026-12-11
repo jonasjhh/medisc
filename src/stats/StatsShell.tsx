@@ -1,4 +1,9 @@
-import { Link as RouterLink, Outlet, useLocation } from "react-router-dom";
+import {
+  Link as RouterLink,
+  Outlet,
+  useLocation,
+  useSearchParams,
+} from "react-router-dom";
 import Container from "@mui/material/Container";
 import Tab from "@mui/material/Tab";
 import Tabs from "@mui/material/Tabs";
@@ -10,11 +15,18 @@ import { useStatsFilters, withQuery } from "./useStatsFilters";
 const TABS = [
   { value: "holes", label: "Holes", path: "/stats/holes" },
   { value: "players", label: "Player", path: "/stats/players" },
+  { value: "compare", label: "Head to head", path: "/stats/compare" },
 ];
 
 export function StatsShell() {
   const { pathname } = useLocation();
   const { filters, filterQuery } = useStatsFilters();
+  const [searchParams] = useSearchParams();
+  // Carry the chosen layout between tabs along with the filters.
+  const layout = searchParams.get("layout");
+  const tabQuery = [filterQuery, layout ? `layout=${layout}` : ""]
+    .filter(Boolean)
+    .join("&");
   const current =
     TABS.find((tab) => pathname.startsWith(tab.path))?.value ?? false;
 
@@ -30,7 +42,7 @@ export function StatsShell() {
             value={tab.value}
             label={tab.label}
             component={RouterLink}
-            to={withQuery(tab.path, filterQuery)}
+            to={withQuery(tab.path, tabQuery)}
           />
         ))}
       </Tabs>

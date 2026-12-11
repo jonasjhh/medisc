@@ -2,10 +2,12 @@ import { request } from "../api/client";
 import { statsQuery } from "../api/statsQuery";
 import type { StatsFilters } from "../../shared/contracts/statsFilters";
 import {
+  headToHeadResponseSchema,
   layoutHoleStatsResponseSchema,
   statsLayoutsResponseSchema,
 } from "../../shared/contracts/stats";
 import type {
+  HeadToHeadResponse,
   LayoutHoleStat,
   LayoutHoleStatsResponse,
   StatsLayout,
@@ -13,6 +15,7 @@ import type {
 } from "../../shared/contracts/stats";
 
 export type {
+  HeadToHeadResponse,
   LayoutHoleStat,
   LayoutHoleStatsResponse,
   StatsLayout,
@@ -35,6 +38,23 @@ export async function getLayoutHoleStats(
   return layoutHoleStatsResponseSchema.parse(
     await request(
       `/api/stats/layouts/${layoutId}/holes${statsQuery(filters, extra)}`,
+    ),
+  );
+}
+
+export async function getHeadToHead(
+  playerA: number,
+  playerB: number,
+  layoutId: number,
+  filters?: StatsFilters,
+): Promise<HeadToHeadResponse> {
+  return headToHeadResponseSchema.parse(
+    await request(
+      `/api/stats/head-to-head${statsQuery(filters, {
+        playerA: String(playerA),
+        playerB: String(playerB),
+        layoutId: String(layoutId),
+      })}`,
     ),
   );
 }

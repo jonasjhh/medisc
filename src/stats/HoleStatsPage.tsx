@@ -1,5 +1,4 @@
 import { Fragment, useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
@@ -31,6 +30,8 @@ import {
   type LayoutHoleStat,
   type StatsLayout,
 } from "./api";
+import { LayoutSelect } from "./LayoutSelect";
+import { useSelectedLayout } from "./useSelectedLayout";
 import { useStatsFilters } from "./useStatsFilters";
 
 type Order = "number" | "hardest";
@@ -58,7 +59,6 @@ function sortHoles(holes: LayoutHoleStat[], order: Order): LayoutHoleStat[] {
 // /stats/holes: every player's numbers per hole on one layout, so you can
 // see which holes are hardest — optionally narrowed to some players.
 export function HoleStatsPage() {
-  const [searchParams, setSearchParams] = useSearchParams();
   const { filters } = useStatsFilters();
 
   const [layouts, setLayouts] = useState<StatsLayout[]>([]);
@@ -71,20 +71,9 @@ export function HoleStatsPage() {
   const [status, setStatus] = useState<Status>("loading");
   const [error, setError] = useState<string | null>(null);
 
-  const layoutParam = Number(searchParams.get("layout"));
-  const layoutId = layouts.some((layout) => layout.layoutId === layoutParam)
-    ? layoutParam
-    : layouts[0]?.layoutId;
-
+  const [layoutId, setLayoutParam] = useSelectedLayout(layouts);
   const setLayoutId = (next: number) => {
-    setSearchParams(
-      (current) => {
-        const params = new URLSearchParams(current);
-        params.set("layout", String(next));
-        return params;
-      },
-      { replace: true },
-    );
+    setLayoutParam(next);
     setExpandedHoleId(null);
   };
 
@@ -135,28 +124,11 @@ export function HoleStatsPage() {
   return (
     <>
       <Stack spacing={1.5} sx={{ mb: 1 }}>
-        <FormControl fullWidth size="small">
-          <InputLabel id="holes-layout-label">Course &amp; layout</InputLabel>
-          <Select
-            labelId="holes-layout-label"
-            label="Course & layout"
-            value={layoutId ?? ""}
-            onChange={(event) => setLayoutId(Number(event.target.value))}
-            sx={{
-              "& .MuiSelect-select": {
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-                whiteSpace: "nowrap",
-              },
-            }}
-          >
-            {layouts.map((layout) => (
-              <MenuItem key={layout.layoutId} value={layout.layoutId}>
-                {layout.courseName} — {layout.layoutName}
-              </MenuItem>
-            ))}
-          </Select>
-        </FormControl>
+        <LayoutSelect
+          layouts={layouts}
+          value={layoutId}
+          onChange={setLayoutId}
+        />
 
         <Stack direction="row" spacing={1} alignItems="center">
           <FormControl size="small" sx={{ flexGrow: 1, minWidth: 0 }}>

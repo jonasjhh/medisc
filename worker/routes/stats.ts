@@ -9,6 +9,7 @@ import {
 import { parseStatsFilters, statsFilterSql } from "../statsFilters";
 import type { ScoreDistribution } from "../../shared/contracts/players";
 import {
+  headToHeadResponseSchema,
   layoutHoleStatsResponseSchema,
   statsLayoutsResponseSchema,
 } from "../../shared/contracts/stats";
@@ -187,6 +188,89 @@ statsRoute.get("/layouts/:layoutId/holes", async (c) => {
     layoutHoleStatsResponseSchema.parse({
       roundCount: roundCountRow!.round_count,
       holes,
+    }),
+  );
+});
+
+statsRoute.get("/head-to-head", async (c) => {
+  const playerA = parseIntParam(c.req.query("playerA"));
+  const playerB = parseIntParam(c.req.query("playerB"));
+  const layoutId = parseIntParam(c.req.query("layoutId"));
+  if (playerA === null || playerB === null || layoutId === null) {
+    return c.json({ error: "playerA, playerB and layoutId are required" }, 400);
+  }
+  if (playerA === playerB) {
+    return c.json({ error: "Pick two different players" }, 400);
+  }
+
+  const parsedFilters = parseStatsFilters(c);
+  if (!parsedFilters.ok) return parsedFilters.response;
+  const filter = statsFilterSql(parsedFilters.filters);
+
+  const parRow = await c.env.DB.prepare(
+    "SELECT COUNT(*) AS hole_count, SUM(par) AS total_par FROM holes WHERE layout_id = ?",
+  )
+    .bind(layoutId)
+    .first<{ hole_count: number; total_par: number | null }>();
+  if (!parRow || parRow.hole_count === 0) {
+    return c.json({ error: "Layout not found" }, 404);
+  }
+
+  // Each player's total per round, kept only when they recorded every
+  // hole (same rule as personal bests) — a half-scored round isn't a fair
+  // result to count as a win or loss.
+  const { results } = await c.env.DB.prepare(
+    `SELECT rounds.id AS round_id, rounds.created_at,
+            hole_scores.player_id, SUM(hole_scores.strokes) AS total
+     FROM hole_scores
+     JOIN rounds ON rounds.id = hole_scores.round_id
+     WHERE rounds.layout_id = ?
+       AND hole_scores.player_id IN (?, ?)
+       AND hole_scores.recorded = 1
+       AND rounds.completed_at IS NOT NULL
+       AND rounds.counting = 1
+       ${filter.sql}
+     GROUP BY rounds.id, hole_scores.player_id
+     HAVING COUNT(*) = ?
+     ORDER BY rounds.created_at DESC, rounds.id DESC`,
+  )
+    .bind(layoutId, playerA, playerB, ...filter.binds, parRow.hole_count)
+    .all<{
+      round_id: number;
+      created_at: string;
+      player_id: number;
+      total: number;
+    }>();
+
+  const byRound = new Map<number, { date: string; a?: number; b?: number }>();
+  for (const row of results) {
+    const entry = byRound.get(row.round_id) ?? { date: row.created_at };
+    if (row.player_id === playerA) entry.a = row.total;
+    else entry.b = row.total;
+    byRound.set(row.round_id, entry);
+  }
+
+  const rounds = [...byRound.entries()]
+    .filter(([, entry]) => entry.a !== undefined && entry.b !== undefined)
+    .map(([roundId, entry]) => ({
+      roundId,
+      date: entry.date,
+      aStrokes: entry.a!,
+      bStrokes: entry.b!,
+    }));
+
+  const record = { aWins: 0, bWins: 0, ties: 0 };
+  for (const round of rounds) {
+    if (round.aStrokes < round.bStrokes) record.aWins++;
+    else if (round.bStrokes < round.aStrokes) record.bWins++;
+    else record.ties++;
+  }
+
+  return c.json(
+    headToHeadResponseSchema.parse({
+      totalPar: parRow.total_par ?? 0,
+      record,
+      rounds,
     }),
   );
 });
