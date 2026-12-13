@@ -8,6 +8,18 @@ export type ScoreOutcome =
   | "doubleBogey"
   | "worse";
 
+// Display order and labels for score outcomes, best to worst.
+export const SCORE_OUTCOME_ROWS: { outcome: ScoreOutcome; label: string }[] = [
+  { outcome: "ace", label: "Ace" },
+  { outcome: "albatross", label: "Albatross" },
+  { outcome: "eagle", label: "Eagle" },
+  { outcome: "birdie", label: "Birdie" },
+  { outcome: "par", label: "Par" },
+  { outcome: "bogey", label: "Bogey" },
+  { outcome: "doubleBogey", label: "Double bogey" },
+  { outcome: "worse", label: "Triple bogey+" },
+];
+
 // An ace (hole-in-one) always gets its own color regardless of how far
 // under par it happens to be. Otherwise buckets are purely relative to par:
 // 3+ under is an albatross, 2 under an eagle, 1 under a birdie, 1/2 over a

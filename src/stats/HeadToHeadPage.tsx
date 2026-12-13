@@ -1,9 +1,13 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Link as RouterLink } from "react-router-dom";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
+import ButtonBase from "@mui/material/ButtonBase";
 import CircularProgress from "@mui/material/CircularProgress";
+import Collapse from "@mui/material/Collapse";
 import FormControl from "@mui/material/FormControl";
 import InputLabel from "@mui/material/InputLabel";
+import Link from "@mui/material/Link";
 import MenuItem from "@mui/material/MenuItem";
 import Paper from "@mui/material/Paper";
 import Select from "@mui/material/Select";
@@ -19,10 +23,12 @@ import ToggleButtonGroup from "@mui/material/ToggleButtonGroup";
 import Typography from "@mui/material/Typography";
 import {
   mergeStatsFilters,
+  statsFiltersToParams,
   type StatsFilters,
 } from "../../shared/contracts/statsFilters";
 import { useIdentity } from "../identity/useIdentity";
 import {
+  getHoleBreakdown,
   getPlayerStats,
   getScoreDistribution,
   listPlayers,
@@ -42,7 +48,8 @@ import { describeFilters } from "./filterLabels";
 import { LayoutSelect } from "./LayoutSelect";
 import { StatsFilterChips } from "./StatsFilterBar";
 import { useSelectedLayout } from "./useSelectedLayout";
-import { useStatsFilters } from "./useStatsFilters";
+import { ScoreDistributionComparison } from "./ScoreDistributionComparison";
+import { useStatsFilters, withQuery } from "./useStatsFilters";
 
 type Mode = "player" | "self";
 
@@ -51,6 +58,16 @@ interface SideData {
   holes: HoleStat[];
   distribution: ScoreDistribution;
 }
+
+interface Side {
+  playerId: number;
+  filters: StatsFilters;
+}
+
+type HoleDetail =
+  | { status: "loading" }
+  | { status: "error"; message: string }
+  | { status: "ready"; a: ScoreDistribution; b: ScoreDistribution };
 
 interface Comparison {
   a: SideData;
@@ -316,6 +333,8 @@ export function HeadToHeadPage() {
       {comparison && (
         <ComparisonView
           comparison={comparison}
+          sideA={{ playerId: Number(playerA), filters: filtersA }}
+          sideB={{ playerId: Number(sideBPlayer), filters: filtersB }}
           labelA={labelA}
           labelB={labelB}
           nameA={nameOf(playerA)}
@@ -334,18 +353,67 @@ export function HeadToHeadPage() {
 
 function ComparisonView({
   comparison,
+  sideA,
+  sideB,
   labelA,
   labelB,
   nameA,
   nameB,
 }: {
   comparison: Comparison;
+  sideA: Side;
+  sideB: Side;
   labelA: string;
   labelB: string;
   nameA: string;
   nameB: string;
 }) {
   const { a, b, headToHead } = comparison;
+  const [expandedHoleId, setExpandedHoleId] = useState<number | null>(null);
+  // Per-hole score spreads, fetched when a hole is first opened. Keyed by
+  // the sides too, so changing a player or filter never shows stale
+  // numbers — the open hole just loads again.
+  const [holeDetails, setHoleDetails] = useState<Map<string, HoleDetail>>(
+    new Map(),
+  );
+  const requested = useRef(new Set<string>());
+  const sidesKey = JSON.stringify([sideA, sideB]);
+  const detailKey = (holeId: number) => `${sidesKey}|${holeId}`;
+
+  useEffect(() => {
+    if (expandedHoleId === null) return;
+    const key = `${sidesKey}|${expandedHoleId}`;
+    if (requested.current.has(key)) return;
+    requested.current.add(key);
+    const store = (detail: HoleDetail) =>
+      setHoleDetails((current) => new Map(current).set(key, detail));
+    store({ status: "loading" });
+    const [aSide, bSide] = JSON.parse(sidesKey) as [Side, Side];
+    Promise.all([
+      getHoleBreakdown(aSide.playerId, expandedHoleId, [], aSide.filters),
+      getHoleBreakdown(bSide.playerId, expandedHoleId, [], bSide.filters),
+    ])
+      .then(([resultA, resultB]) =>
+        store({
+          status: "ready",
+          a: resultA.breakdown.playerDistribution,
+          b: resultB.breakdown.playerDistribution,
+        }),
+      )
+      .catch((err) => {
+        requested.current.delete(key);
+        store({
+          status: "error",
+          message: err instanceof Error ? err.message : "Failed to load hole",
+        });
+      });
+  }, [expandedHoleId, sidesKey]);
+
+  const historyLink = (side: Side, holeId: number) =>
+    withQuery(
+      `/stats/players/${side.playerId}/holes/${holeId}`,
+      statsFiltersToParams(side.filters).toString(),
+    );
   const holeNumbers = [
     ...new Set([...a.holes, ...b.holes].map((hole) => hole.number)),
   ].sort((x, y) => x - y);
@@ -461,26 +529,105 @@ function ComparisonView({
                 // relying on colour.
                 const aBetter = diff !== null && diff < -0.05;
                 const bBetter = diff !== null && diff > 0.05;
+                const holeId = (row.a ?? row.b)!.holeId;
+                const par = (row.a ?? row.b)!.par;
+                const expanded = expandedHoleId === holeId;
+                const detail = holeDetails.get(detailKey(holeId));
                 return (
-                  <TableRow key={row.number}>
-                    <TableCell>{row.number}</TableCell>
-                    <TableCell align="right">{(row.a ?? row.b)!.par}</TableCell>
-                    <TableCell
-                      align="right"
-                      sx={{ fontWeight: aBetter ? 700 : undefined }}
+                  <Fragment key={row.number}>
+                    <TableRow
+                      hover
+                      onClick={() =>
+                        setExpandedHoleId(expanded ? null : holeId)
+                      }
+                      sx={{
+                        cursor: "pointer",
+                        "& > td": {
+                          borderBottom: expanded ? "none" : undefined,
+                        },
+                      }}
                     >
-                      {row.a ? row.a.avgStrokes.toFixed(1) : "—"}
-                    </TableCell>
-                    <TableCell
-                      align="right"
-                      sx={{ fontWeight: bBetter ? 700 : undefined }}
-                    >
-                      {row.b ? row.b.avgStrokes.toFixed(1) : "—"}
-                    </TableCell>
-                    <TableCell align="right">
-                      {diff === null ? "—" : signed(diff)}
-                    </TableCell>
-                  </TableRow>
+                      <TableCell>
+                        <ButtonBase
+                          aria-expanded={expanded}
+                          aria-label={`Hole ${row.number}`}
+                          sx={{ font: "inherit", color: "primary.main" }}
+                        >
+                          {row.number}
+                        </ButtonBase>
+                      </TableCell>
+                      <TableCell align="right">
+                        {(row.a ?? row.b)!.par}
+                      </TableCell>
+                      <TableCell
+                        align="right"
+                        sx={{ fontWeight: aBetter ? 700 : undefined }}
+                      >
+                        {row.a ? row.a.avgStrokes.toFixed(1) : "—"}
+                      </TableCell>
+                      <TableCell
+                        align="right"
+                        sx={{ fontWeight: bBetter ? 700 : undefined }}
+                      >
+                        {row.b ? row.b.avgStrokes.toFixed(1) : "—"}
+                      </TableCell>
+                      <TableCell align="right">
+                        {diff === null ? "—" : signed(diff)}
+                      </TableCell>
+                    </TableRow>
+                    <TableRow>
+                      <TableCell
+                        colSpan={5}
+                        sx={{ py: 0, border: expanded ? undefined : "none" }}
+                      >
+                        <Collapse in={expanded} unmountOnExit>
+                          <Box sx={{ py: 1.5 }}>
+                            <Typography
+                              variant="body2"
+                              color="text.secondary"
+                              gutterBottom
+                            >
+                              Hole {row.number} · par {par}
+                            </Typography>
+                            {(!detail || detail.status === "loading") && (
+                              <CircularProgress size={20} />
+                            )}
+                            {detail?.status === "error" && (
+                              <Alert severity="error">{detail.message}</Alert>
+                            )}
+                            {detail?.status === "ready" && (
+                              <ScoreDistributionComparison
+                                a={detail.a}
+                                b={detail.b}
+                              />
+                            )}
+                            <Typography
+                              variant="caption"
+                              component="p"
+                              sx={{ mt: 1 }}
+                            >
+                              Throw history:{" "}
+                              <Link
+                                component={RouterLink}
+                                to={historyLink(sideA, holeId)}
+                                onClick={(event) => event.stopPropagation()}
+                              >
+                                A: {labelA}
+                              </Link>
+                              {" · "}
+                              <Link
+                                component={RouterLink}
+                                to={historyLink(sideB, holeId)}
+                                onClick={(event) => event.stopPropagation()}
+                              >
+                                B: {labelB}
+                              </Link>
+                            </Typography>
+                          </Box>
+                        </Collapse>
+                      </TableCell>
+                    </TableRow>
+                  </Fragment>
                 );
               })}
             </TableBody>
@@ -489,7 +636,7 @@ function ComparisonView({
       )}
       <Typography variant="caption" color="text.secondary">
         A = {labelA}, B = {labelB}. Lower is better; the better average on each
-        hole is in bold.
+        hole is in bold. Tap a hole to compare score spreads.
       </Typography>
 
       {(

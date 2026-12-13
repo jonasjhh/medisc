@@ -174,7 +174,7 @@ describe("HeadToHeadPage", () => {
     expect(screen.queryByText("Head-to-head record")).not.toBeInTheDocument();
     expect(
       await screen.findByText(
-        "A = < 0 °C, B = ≥ 0 °C. Lower is better; the better average on each hole is in bold.",
+        "A = < 0 °C, B = ≥ 0 °C. Lower is better; the better average on each hole is in bold. Tap a hole to compare score spreads.",
       ),
     ).toBeInTheDocument();
   });
@@ -211,5 +211,128 @@ describe("HeadToHeadPage", () => {
       await screen.findByText(/Pick two different players/),
     ).toBeInTheDocument();
     expect(screen.queryByText("Head-to-head record")).not.toBeInTheDocument();
+  });
+
+  describe("per-hole score spread", () => {
+    function aBreakdown(playerId: number, birdies: number, pars: number) {
+      return {
+        breakdown: {
+          hole: {
+            id: 1,
+            number: 1,
+            par: 3,
+            distanceMeters: null,
+            layoutId: 10,
+            layoutName: "Blue",
+            courseName: "Maple Hill",
+          },
+          playerDistribution: {
+            ...emptyDistribution,
+            birdie: birdies,
+            par: pars,
+          },
+          fieldDistribution: emptyDistribution,
+          throws: [],
+          playerAvgStrokes: playerId,
+          fieldAvgStrokes: null,
+        },
+      };
+    }
+
+    beforeEach(() => {
+      vi.mocked(playersApi.getHoleBreakdown).mockImplementation(
+        async (playerId, _holeId, _field, filters) =>
+          playerId === 2 && filters?.tempMax === 0
+            ? aBreakdown(2, 0, 2)
+            : playerId === 2
+              ? aBreakdown(2, 1, 1)
+              : aBreakdown(1, 1, 3),
+      );
+    });
+
+    it("expands a hole to compare both players' spread, once per hole", async () => {
+      const user = userEvent.setup();
+      renderPage("/stats/compare?season=summer");
+      await screen.findByText(/Bob 2 – 1 Alice/);
+
+      const hole1 = screen.getByRole("button", { name: "Hole 1" });
+      await user.click(hole1);
+
+      expect(hole1).toHaveAttribute("aria-expanded", "true");
+      expect(
+        await screen.findByLabelText("Birdie, A: 50% (1)"),
+      ).toBeInTheDocument();
+      expect(screen.getByLabelText("Birdie, B: 25% (1)")).toBeInTheDocument();
+      const filters = { seasons: ["summer"] };
+      expect(playersApi.getHoleBreakdown).toHaveBeenCalledWith(
+        1,
+        1,
+        [],
+        filters,
+      );
+      expect(playersApi.getHoleBreakdown).toHaveBeenCalledWith(
+        2,
+        1,
+        [],
+        filters,
+      );
+      expect(screen.getByRole("link", { name: "A: Bob" })).toHaveAttribute(
+        "href",
+        "/stats/players/2/holes/1?season=summer",
+      );
+      expect(screen.getByRole("link", { name: "B: Alice" })).toHaveAttribute(
+        "href",
+        "/stats/players/1/holes/1?season=summer",
+      );
+
+      // Collapsing and re-opening uses what was already loaded.
+      await user.click(hole1);
+      await user.click(hole1);
+      expect(
+        await screen.findByLabelText("Birdie, A: 50% (1)"),
+      ).toBeInTheDocument();
+      expect(playersApi.getHoleBreakdown).toHaveBeenCalledTimes(2);
+    });
+
+    it("uses each side's own conditions in vs myself mode, and reloads when they change", async () => {
+      const user = userEvent.setup();
+      renderPage();
+      await screen.findByText(/Bob 2 – 1 Alice/);
+      await user.click(screen.getByRole("button", { name: "vs myself" }));
+      await screen.findByText(/A = < 0 °C/);
+
+      await user.click(screen.getByRole("button", { name: "Hole 1" }));
+
+      expect(
+        await screen.findByLabelText("Par, A: 100% (2)"),
+      ).toBeInTheDocument();
+      expect(screen.getByLabelText("Par, B: 50% (1)")).toBeInTheDocument();
+      expect(playersApi.getHoleBreakdown).toHaveBeenCalledWith(2, 1, [], {
+        tempMax: 0,
+      });
+      expect(playersApi.getHoleBreakdown).toHaveBeenCalledWith(2, 1, [], {
+        tempMin: 0,
+      });
+
+      const sideB = screen.getByRole("toolbar", { name: "Side B conditions" });
+      await user.click(
+        within(sideB).getByRole("button", { name: "Conditions" }),
+      );
+      await user.click(
+        await screen.findByRole("menuitemcheckbox", { name: "Rain" }),
+      );
+
+      await waitFor(() =>
+        expect(playersApi.getHoleBreakdown).toHaveBeenCalledWith(2, 1, [], {
+          tempMin: 0,
+          conditions: ["rain"],
+        }),
+      );
+      await user.keyboard("{Escape}");
+      expect(screen.getByRole("button", { name: "Hole 1" })).toHaveAttribute(
+        "aria-expanded",
+        "true",
+      );
+    });
   });
 });

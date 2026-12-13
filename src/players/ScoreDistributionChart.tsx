@@ -2,20 +2,10 @@ import Box from "@mui/material/Box";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { useTheme } from "@mui/material/styles";
-import { badgeColors } from "../rounds/scoreColor";
-import type { ScoreOutcome } from "../rounds/scoreColor";
+import { SCORE_OUTCOME_ROWS, badgeColors } from "../rounds/scoreColor";
 import type { ScoreDistribution } from "./api";
 
-const ROWS: { outcome: ScoreOutcome; label: string }[] = [
-  { outcome: "ace", label: "Ace" },
-  { outcome: "albatross", label: "Albatross" },
-  { outcome: "eagle", label: "Eagle" },
-  { outcome: "birdie", label: "Birdie" },
-  { outcome: "par", label: "Par" },
-  { outcome: "bogey", label: "Bogey" },
-  { outcome: "doubleBogey", label: "Double bogey" },
-  { outcome: "worse", label: "Triple bogey+" },
-];
+const ROWS = SCORE_OUTCOME_ROWS;
 
 export function ScoreDistributionChart({
   distribution,
